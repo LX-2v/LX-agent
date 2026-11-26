@@ -3,8 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/LX-2v/LX-agent/internal/analyze/goroutines"
 	pp "github.com/LX-2v/LX-agent/internal/analyze/pprof"
@@ -16,6 +21,7 @@ import (
 type Config struct {
 	MaxFileBytes, MaxDecodedBytes, StoreBytes int64
 	Phase0                                    bool
+	LeoxyPprofURL                             string
 }
 type Server struct {
 	mcp      *mcp.Server
@@ -23,6 +29,8 @@ type Server struct {
 	limits   pp.Limits
 	logger   *slog.Logger
 	phase0   bool
+	leoxyURL *url.URL
+	client   *http.Client
 }
 
 type LoadInput struct {
@@ -33,6 +41,10 @@ type LoadOutput struct {
 	Metadata  pp.Metadata `json:"metadata"`
 	Truncated bool        `json:"truncated"`
 	NextHint  string      `json:"next_hint,omitempty"`
+}
+type CaptureInput struct {
+	Kind    string `json:"kind" jsonschema:"Leoxy pprof endpoint: heap, allocs, goroutine, mutex, block, threadcreate, or profile"`
+	Seconds int    `json:"seconds,omitempty" jsonschema:"CPU profile duration in seconds, from 1 to 60; only used for profile"`
 }
 type TopInput struct {
 	Path       string `json:"path,omitempty" jsonschema:"local pprof file path for direct analysis"`
@@ -77,7 +89,16 @@ func New(c Config, l *slog.Logger) (*Server, error) {
 	if l == nil {
 		l = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
-	s := &Server{mcp: mcp.NewServer(&mcp.Implementation{Name: "lx-agent", Version: "0.1.0"}, nil), profiles: st, limits: pp.Limits{FileBytes: c.MaxFileBytes, DecodedBytes: c.MaxDecodedBytes}, logger: l, phase0: c.Phase0}
+	var leoxyURL *url.URL
+	if c.LeoxyPprofURL != "" {
+		parsed, err := url.Parse(c.LeoxyPprofURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, fmt.Errorf("leoxy-pprof-url must be an http(s) origin without credentials, path, query, or fragment")
+		}
+		leoxyURL = parsed
+	}
+	client := &http.Client{Timeout: 70 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	s := &Server{mcp: mcp.NewServer(&mcp.Implementation{Name: "lx-agent", Version: "0.1.0"}, nil), profiles: st, limits: pp.Limits{FileBytes: c.MaxFileBytes, DecodedBytes: c.MaxDecodedBytes}, logger: l, phase0: c.Phase0, leoxyURL: leoxyURL, client: client}
 	s.register()
 	return s, nil
 }
@@ -89,6 +110,9 @@ func (s *Server) register() {
 		return
 	}
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "load_profile", Description: "Read a local pprof file into the bounded in-memory store and return metadata."}, s.load)
+	if s.leoxyURL != nil {
+		mcp.AddTool(s.mcp, &mcp.Tool{Name: "capture_leoxy_profile", Description: "Fetch an allowlisted pprof profile from the configured Leoxy instance into the bounded profile store."}, s.captureLeoxy)
+	}
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "peek_function", Description: "Return callers and callees for a function in a stored profile."}, s.peek)
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "diff_profiles", Description: "Compare function sample values across two stored profiles."}, s.diff)
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "goroutine_summary", Description: "Group goroutines by state and stack from a local text dump or stored goroutine profile."}, s.goroutines)
@@ -109,6 +133,69 @@ func (s *Server) load(ctx context.Context, _ *mcp.CallToolRequest, in LoadInput)
 	}
 	return nil, LoadOutput{ProfileID: id, Metadata: metadata, Truncated: metadata.Truncated, NextHint: metadata.NextHint}, nil
 }
+
+func (s *Server) captureLeoxy(ctx context.Context, _ *mcp.CallToolRequest, in CaptureInput) (*mcp.CallToolResult, LoadOutput, error) {
+	if s.leoxyURL == nil {
+		return nil, LoadOutput{}, fmt.Errorf("Leoxy pprof source is not configured")
+	}
+	allowed := map[string]bool{"heap": true, "allocs": true, "goroutine": true, "mutex": true, "block": true, "threadcreate": true, "profile": true}
+	if !allowed[in.Kind] {
+		return nil, LoadOutput{}, fmt.Errorf("unsupported Leoxy pprof kind %q", in.Kind)
+	}
+	requestURL := *s.leoxyURL
+	requestURL.Path = "/debug/pprof/" + in.Kind
+	requestURL.RawPath = ""
+	if in.Kind == "profile" {
+		if in.Seconds == 0 {
+			in.Seconds = 30
+		}
+		if in.Seconds < 1 || in.Seconds > 60 {
+			return nil, LoadOutput{}, fmt.Errorf("CPU profile seconds must be between 1 and 60")
+		}
+		query := requestURL.Query()
+		query.Set("seconds", fmt.Sprint(in.Seconds))
+		requestURL.RawQuery = query.Encode()
+	} else if in.Seconds != 0 {
+		return nil, LoadOutput{}, fmt.Errorf("seconds is only valid for profile")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
+	if err != nil {
+		return nil, LoadOutput{}, fmt.Errorf("create Leoxy profile request: %w", err)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, LoadOutput{}, fmt.Errorf("fetch Leoxy %s profile: %w", in.Kind, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, LoadOutput{}, fmt.Errorf("fetch Leoxy %s profile: HTTP %d: %s", in.Kind, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if resp.ContentLength > s.limits.FileBytes {
+		return nil, LoadOutput{}, fmt.Errorf("Leoxy profile exceeds file byte limit of %d", s.limits.FileBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, s.limits.FileBytes+1))
+	if err != nil {
+		return nil, LoadOutput{}, fmt.Errorf("read Leoxy profile: %w", err)
+	}
+	if int64(len(data)) > s.limits.FileBytes {
+		return nil, LoadOutput{}, fmt.Errorf("Leoxy profile exceeds file byte limit of %d", s.limits.FileBytes)
+	}
+	p, size, err := pp.ParseData(ctx, data, s.limits.DecodedBytes)
+	if err != nil {
+		return nil, LoadOutput{}, fmt.Errorf("parse Leoxy profile: %w", err)
+	}
+	metadata, err := pp.MetadataForContext(ctx, p)
+	if err != nil {
+		return nil, LoadOutput{}, err
+	}
+	id, err := s.profiles.Put(p, size)
+	if err != nil {
+		return nil, LoadOutput{}, err
+	}
+	return nil, LoadOutput{ProfileID: id, Metadata: metadata, Truncated: metadata.Truncated, NextHint: metadata.NextHint}, nil
+}
+
 func (s *Server) top(ctx context.Context, _ *mcp.CallToolRequest, in TopInput) (*mcp.CallToolResult, Result[pp.Table], error) {
 	var p *profile.Profile
 	var e error
