@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/LX-2v/LX-agent/internal/server"
+	"github.com/LX-2v/mcp-registry/internal/server"
 )
 
 func main() {

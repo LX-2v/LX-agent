@@ -1,4 +1,4 @@
-module github.com/LX-2v/LX-agent
+module github.com/LX-2v/mcp-registry
 
 go 1.27.0
 

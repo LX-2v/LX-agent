@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LX-2v/LX-agent/internal/analyze/goroutines"
-	pp "github.com/LX-2v/LX-agent/internal/analyze/pprof"
-	"github.com/LX-2v/LX-agent/internal/store"
+	"github.com/LX-2v/mcp-registry/internal/analyze/goroutines"
+	pp "github.com/LX-2v/mcp-registry/internal/analyze/pprof"
+	"github.com/LX-2v/mcp-registry/internal/store"
 	"github.com/google/pprof/profile"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -98,7 +98,7 @@ func New(c Config, l *slog.Logger) (*Server, error) {
 		leoxyURL = parsed
 	}
 	client := &http.Client{Timeout: 70 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	s := &Server{mcp: mcp.NewServer(&mcp.Implementation{Name: "lx-agent", Version: "0.1.0"}, nil), profiles: st, limits: pp.Limits{FileBytes: c.MaxFileBytes, DecodedBytes: c.MaxDecodedBytes}, logger: l, phase0: c.Phase0, leoxyURL: leoxyURL, client: client}
+	s := &Server{mcp: mcp.NewServer(&mcp.Implementation{Name: "mcp-registry", Version: "0.1.0"}, nil), profiles: st, limits: pp.Limits{FileBytes: c.MaxFileBytes, DecodedBytes: c.MaxDecodedBytes}, logger: l, phase0: c.Phase0, leoxyURL: leoxyURL, client: client}
 	s.register()
 	return s, nil
 }
