@@ -12,13 +12,13 @@ Output: `profile_id`, `metadata` (`type`, `duration_nanos`, `sample_types`, `tot
 
 ## `capture_leoxy_profile`
 
-This tool is registered only when LX-agent starts with `-leoxy-pprof-url` set to a Leoxy origin such as `http://127.0.0.1:80`. The origin must use HTTP or HTTPS and cannot include credentials, a path, query, or fragment. Requests use that origin only, follow no redirects, and have a 70-second timeout.
+This tool is registered only when mcp-registry starts with `-leoxy-pprof-url` set to a Leoxy origin such as `http://127.0.0.1:80`. The origin must use HTTP or HTTPS and cannot include credentials, a path, query, or fragment. Requests use that origin only, follow no redirects, and have a 70-second timeout.
 
 Input: `{ "kind": "heap" }`. Supported kinds: `heap`, `allocs`, `goroutine`, `mutex`, `block`, `threadcreate`, and `profile`. The tool fetches the profile, enforces `-max-file-bytes` and `-max-decoded-bytes`, stores it in the bounded profile store, and returns `profile_id` and metadata.
 
 For CPU capture, use `{ "kind": "profile", "seconds": 30 }`. Duration must be 1-60 seconds and defaults to 30. Use the returned ID with `top`, `peek_function`, or `diff_profiles`.
 
-Leoxy must run with `LEOXY_PPROF=true`. Its `server.security.internal_cidrs` must include LX-agent's source address. Keep the Leoxy listener and pprof endpoint private.
+Leoxy must run with `LEOXY_PPROF=true`. Its `server.security.internal_cidrs` must include mcp-registry's source address. Keep the Leoxy listener and pprof endpoint private.
 
 ## `top`
 

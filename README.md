@@ -1,18 +1,18 @@
-﻿# LX-agent
+﻿# mcp-registry
 
-LX-agent is a local, read-only MCP server for deterministic, size-bounded analysis of Go runtime profiles and goroutine dumps. It parses pprof data in process and returns structured results for an AI agent to interpret.
+mcp-registry is a local, read-only MCP server for deterministic, size-bounded analysis of Go runtime profiles and goroutine dumps. It parses pprof data in process and returns structured results for an AI agent to interpret.
 
 ## Scope
 
-LX-agent does not attach to processes, invoke `go tool pprof`, control applications, or diagnose performance issues automatically. Optional Leoxy integration fetches only allowlisted pprof endpoints from one operator-configured origin.
+mcp-registry does not attach to processes, invoke `go tool pprof`, control applications, or diagnose performance issues automatically. Optional Leoxy integration fetches only allowlisted pprof endpoints from one operator-configured origin.
 
 ## Build and run
 
 Requires Go 1.27 or newer.
 
 ```sh
-go build ./cmd/lx-agent
-./lx-agent -max-file-bytes 67108864 -max-decoded-bytes 268435456 -store-bytes 67108864
+go build ./cmd/mcp-registry
+./mcp-registry -max-file-bytes 67108864 -max-decoded-bytes 268435456 -store-bytes 67108864
 ```
 
 The server uses stdio for MCP and writes logs to stderr. Paths supplied to tools are local paths readable by the server process.
@@ -20,10 +20,10 @@ The server uses stdio for MCP and writes logs to stderr. Paths supplied to tools
 To enable direct profile capture from Leoxy, configure its origin at startup:
 
 ```sh
-./lx-agent -leoxy-pprof-url http://127.0.0.1:80
+./mcp-registry -leoxy-pprof-url http://127.0.0.1:80
 ```
 
-This registers `capture_leoxy_profile`. It follows no redirects and applies the configured file and decoded-byte limits. Enable Leoxy pprof with `LEOXY_PPROF=true`; allow LX-agent's source address through Leoxy's `server.security.internal_cidrs`. In Docker Compose, use the Leoxy service name and allow the Compose network CIDR.
+This registers `capture_leoxy_profile`. It follows no redirects and applies the configured file and decoded-byte limits. Enable Leoxy pprof with `LEOXY_PPROF=true`; allow mcp-registry's source address through Leoxy's `server.security.internal_cidrs`. In Docker Compose, use the Leoxy service name and allow the Compose network CIDR.
 
 Capture a heap profile with `kind: "heap"`, then pass the returned `profile_id` to `top`. Capture a CPU profile with `kind: "profile"` and optional `seconds` from 1 to 60 (default 30). Capture two profiles and pass their IDs to `diff_profiles`.
 

@@ -2,16 +2,16 @@
 
 ## Project Structure & Module Organization
 
-LX-agent is a Go 1.27+ stdio MCP server. The executable entry point is `cmd/lx-agent`; implementation packages live under `internal/`: `analyze/pprof` handles profiles, `analyze/goroutines` parses goroutine dumps, `server` exposes MCP tools, and `store` manages the bounded in-memory profile cache. Tests sit beside the packages they cover (`*_test.go`). `docs/` contains tool contracts and project research; `testdata/` contains profile and goroutine fixtures. Keep new implementation details in the narrowest relevant internal package.
+mcp-registry is a Go 1.27+ stdio MCP server. The executable entry point is `cmd/mcp-registry`; implementation packages live under `internal/`: `analyze/pprof` handles profiles, `analyze/goroutines` parses goroutine dumps, `server` exposes MCP tools, and `store` manages the bounded in-memory profile cache. Tests sit beside the packages they cover (`*_test.go`). `docs/` contains tool contracts and project research; `testdata/` contains profile and goroutine fixtures. Keep new implementation details in the narrowest relevant internal package.
 
 ## Build, Test, and Development Commands
 
-- `go build ./cmd/lx-agent` builds the server executable.
+- `go build ./cmd/mcp-registry` builds the server executable.
 - `go test ./...` runs all package tests.
 - `go test -race ./...` checks for data races.
 - `go vet ./...` runs Go's static checks.
 - `gofmt -w <files.go>` formats edited Go files.
-- `go run ./cmd/lx-agent` starts the MCP server over stdio; configure the documented limits with flags when needed.
+- `go run ./cmd/mcp-registry` starts the MCP server over stdio; configure the documented limits with flags when needed.
 
 The project is offline and read-only at runtime: preserve bounded input, decompression, memory, and output behavior when adding tools or parsers.
 
