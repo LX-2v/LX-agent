@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,66 @@ func TestParseDataRejectsGzipExpansionAndOversizedFile(t *testing.T) {
 	}
 	if _, _, err := Load(context.Background(), path, Limits{FileBytes: 16, DecodedBytes: 32}); err == nil {
 		t.Fatal("expected file size rejection")
+	}
+}
+
+func TestParseDataHonorsDecodedByteBoundary(t *testing.T) {
+	var data bytes.Buffer
+	if err := fixture().Write(&data); err != nil {
+		t.Fatal(err)
+	}
+	z, err := gzip.NewReader(bytes.NewReader(data.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ParseData(context.Background(), data.Bytes(), int64(len(decoded))); err != nil {
+		t.Fatalf("profile at byte limit rejected: %v", err)
+	}
+	if _, _, err := ParseData(context.Background(), data.Bytes(), int64(len(decoded)-1)); err == nil {
+		t.Fatal("expected profile over byte limit to be rejected")
+	}
+}
+
+func TestParseDataRejectsMalformedGzip(t *testing.T) {
+	_, _, err := ParseData(context.Background(), []byte{0x1f, 0x8b, 0x00}, 1024)
+	if err == nil || !strings.Contains(err.Error(), "open gzip profile") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestAnalysisMethodsHonorCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p := fixture()
+	if _, _, err := ParseData(ctx, []byte("profile"), 1024); err != context.Canceled {
+		t.Errorf("ParseData error = %v, want context.Canceled", err)
+	}
+	if _, err := MetadataForContext(ctx, p); err != context.Canceled {
+		t.Errorf("MetadataForContext error = %v, want context.Canceled", err)
+	}
+	if _, err := Top(ctx, p, "cpu", 1, "value", false); err != context.Canceled {
+		t.Errorf("Top error = %v, want context.Canceled", err)
+	}
+	if _, err := Peek(ctx, p, "example.com/app.hotLoop"); err != context.Canceled {
+		t.Errorf("Peek error = %v, want context.Canceled", err)
+	}
+	if _, err := DiffProfiles(ctx, p, p, "cpu", 1); err != context.Canceled {
+		t.Errorf("DiffProfiles error = %v, want context.Canceled", err)
+	}
+}
+
+func TestParseDataRejectsNonPositiveLimit(t *testing.T) {
+	for _, limit := range []int64{0, -1} {
+		if _, _, err := ParseData(context.Background(), []byte("profile"), limit); err == nil {
+			t.Errorf("ParseData limit %d expected error", limit)
+		}
 	}
 }
 
